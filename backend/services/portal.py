@@ -103,10 +103,11 @@ class PortalService:
         return value
 
     async def set_settings(self, session: AsyncSession, tenant_id: Any, updates: dict[str, Any], by: Any = None) -> dict[str, Any]:
+        unknown = sorted(set(updates) - set(DEFAULT_SETTINGS))
+        if unknown:
+            raise ValueError(f"unknown setting(s): {', '.join(unknown)}")
         await self.load_settings(session, tenant_id)
         for key, value in updates.items():
-            if key not in DEFAULT_SETTINGS:
-                continue
             row = await session.scalar(select(AdminSetting).where(AdminSetting.tenant_id == tenant_id, AdminSetting.key == key))
             if row is None:
                 row = AdminSetting(tenant_id=tenant_id, key=key, value=value, updated_by=by)

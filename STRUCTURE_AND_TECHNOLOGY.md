@@ -143,7 +143,7 @@ enterprise-ai-agent/
 │   │
 │   └── services/                     # ★ BUSINESS LOGIC
 │       ├── orchestrator.py           # LLM tool loop (agent loop, 359 lines)
-│       ├── rag.py                    # chunking + hybrid retrieval (ts_rank + pgvector cosine)
+│       ├── rag.py                    # chunking + vector retrieval (pgvector cosine)
 │       ├── knowledge.py              # document ingestion + site crawl (310 lines)
 │       ├── portal.py                 # admin portal service (774 lines)
 │       └── tools/
@@ -196,7 +196,7 @@ enterprise-ai-agent/
   1. Creates admin-portal tables (`AdminBase.metadata.create_all` — a separate registry, not Alembic-managed).
   2. `_build_services()` wires the whole app into `app.state`:
      - LLM client → `OpenAICompatClient` (Groq) **or** `AnthropicClient` based on `LLM_PROVIDER`.
-     - `RagService(embedder)` → hybrid retrieval.
+     - `RagService(embedder)` → vector retrieval.
      - `KnowledgeStore` → documents + site-crawl ingestion.
      - `PortalService` → all admin operations.
      - `Orchestrator(llm, tools, rag, portal)` → the agent tool loop.
@@ -223,15 +223,15 @@ enterprise-ai-agent/
   - Takes the user message, grounds the system prompt with retrieved context, calls the LLM.
   - If the model requests a tool, the loop executes it (max `AGENT_MAX_TOOL_ITERATIONS` = 5) and feeds results back.
   - Streams typed events to the client: `text_delta`, `tool_call_started`, `tool_call_completed`, `message_done` (with citations).
-- The shipped tool is `search_knowledge_base` (`services/tools/`) — hybrid retrieval over the tenant's chunks.
+- The shipped tool is `search_knowledge_base` (`services/tools/`) — vector retrieval over the tenant's chunks.
 
 ### 4.5 RAG — `services/rag.py`
 - **Chunking**: token-aware via `tiktoken` (`cl100k_base`), target ~500 tokens with ~50-token overlap; char-based fallback if tiktoken is missing.
-- **Retrieval**: single SQL query blending
-  - lexical `ts_rank_cd(tsv, websearch_to_tsquery(...))` weighted 0.3, and
-  - pgvector cosine similarity weighted 0.7
-  against `document_chunks` **for that tenant only**, `RETRIEVAL_TOP_K` = 5.
-- `tsv` is a generated column (migration `0002_lexical_tsv.py`), GIN-indexed.
+- **Retrieval**: pgvector cosine distance against `document_chunks` **for that tenant only**,
+  `RETRIEVAL_TOP_K` = 5. Keyword search is a separate in-memory BM25 index in
+  `services/knowledge.py`; the scores are not blended.
+- `tsv` is a generated, GIN-indexed column (migration `0002_lexical_tsv.py`) kept for future
+  SQL-side keyword search. It is not queried today.
 - **Embeddings**: OpenAI-compatible endpoint (`text-embedding-3-small`, 1536-d). A `LocalHash` fallback exists for dev/tests; real ingestion/retrieval refuses to run on it (ADR-007).
 
 ### 4.6 Knowledge store — `services/knowledge.py`
@@ -286,7 +286,7 @@ User types message
   → POST /v1/conversations                (tenant-scoped row created)
   → POST /v1/conversations/{id}/messages  → SSE stream
        orchestrator.stream_reply:
-         - retrieve top-k chunks (hybrid ts_rank + vector cosine, tenant-filtered)
+         - retrieve top-k chunks (BM25 keyword search in memory; vector cosine via the tool)
          - LLM call → tool loop (search_knowledge_base) → final answer
        events: text_delta → tool_call_started/completed → message_done(+citations)
   → messages persisted to Postgres
@@ -305,7 +305,7 @@ User types message
 | `ANTHROPIC_API_KEY` / `ANTHROPIC_MODEL` | `claude-sonnet-4-5` | Anthropic LLM |
 | `EMBEDDINGS_API_KEY` / `EMBEDDINGS_MODEL` | `text-embedding-3-small` | embeddings (1536-d) |
 | `JWT_SECRET` | — | 32+ char random |
-| `RETRIEVAL_TOP_K` · weights | 5 · 0.3/0.7 | hybrid retrieval tuning |
+| `RETRIEVAL_TOP_K` | 5 | number of chunks retrieved |
 | `KNOWLEDGE_SITES` | (empty by default) | site crawl targets |
 | `GUEST_MESSAGE_LIMIT` | 10 | anonymous chat cap |
 | `AGENT_MAX_TOOL_ITERATIONS` | 5 | tool-loop guardrail |

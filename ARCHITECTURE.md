@@ -275,8 +275,8 @@ Full admin endpoints (RBAC + tenant-scoped):
 Guardrails: max 5 tool iterations; every tool call structured-logged + persisted to `tool_calls`; tool errors return a structured error to the LLM (never crash the request).
 
 ### 6.5 RAG — two distinct retrieval paths (verified in source)
-> **Note:** Earlier docs (`02-*`, `STRUCTURE_AND_TECHNOLOGY.md`) describe a single "hybrid
-> ts_rank + pgvector" retriever. The actual code implements **two separate paths**:
+> **Note:** `02-*` describes a single "hybrid" retriever, which was the original design.
+> The code implements **two separate paths**:
 
 | Path | Implementation | When used |
 |------|----------------|-----------|

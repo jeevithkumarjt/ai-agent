@@ -15,7 +15,7 @@ from core.rbac import (
 from db.session import get_session
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from services.portal import PortalService
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,6 +29,8 @@ class NotificationsReadBody(BaseModel):
 
 
 class SettingsBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     retrieval_top_k: int | None = None
     system_prompt_override: str | None = None
     knowledge_sites: list[str] | None = None

@@ -48,15 +48,18 @@ customers on it.
     |              +-- support specialist
     |              +-- sales specialist
     |
-    +-- search_knowledge_base
-    |        hybrid retrieval: Postgres full-text ts_rank  +  pgvector cosine
+    +-- KnowledgeStore: in-memory BM25 keyword search (grounds the prompt)
+    |
+    +-- search_knowledge_base tool: pgvector cosine search
     |
     +-- PostgreSQL 16  (+ pgvector)
            tenants / users / conversations / document_chunks.embedding
 ```
 
-Both retrieval paths run against the same tenant-scoped table. Keyword search uses
-Postgres full-text ranking, vector search uses cosine distance over `pgvector`.
+There are two separate retrieval paths. Keyword search is an in-memory BM25 index over
+`documents/` and crawled pages, and its top matches are added to the prompt. Vector
+search uses cosine distance over `pgvector`, scoped to the tenant, and runs when the
+model calls the `search_knowledge_base` tool. The scores are not blended.
 Embeddings come from Ollama locally or any OpenAI-compatible endpoint.
 
 ## Tech stack
@@ -65,7 +68,7 @@ Embeddings come from Ollama locally or any OpenAI-compatible endpoint.
 | --- | --- |
 | API | FastAPI, SQLAlchemy (async), Alembic, Uvicorn |
 | Agent routing | LangGraph `StateGraph` supervisor + specialist workers |
-| Retrieval | pgvector cosine, Postgres full-text `ts_rank`, hybrid weighting |
+| Retrieval | In-memory BM25 keyword search, plus pgvector cosine search as a tool |
 | LLM | Groq or Anthropic; any OpenAI-compatible endpoint also works |
 | Embeddings | Ollama locally, or any OpenAI-compatible embeddings endpoint |
 | Auth | JWT access + refresh, Argon2 password hashing, owner/admin/editor/viewer roles |
